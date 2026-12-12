@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>FaceChange Call v2 • WhatsApp & IMO Share</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0812;
+    --panel: #171226;
+    --panel-2: #231b3b;
+    --pink: #ff4da6;
+    --pink-dark: #c42374;
+    --wa: #25D366;
+    --imo: #0084ff;
+    --gold: #ffd166;
+    --text: #ffffff;
+    --muted: #b3a4d1;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body {
+    background: radial-gradient(circle at top, #251442 0%, var(--bg) 72%);
+    color: var(--text);
+    font-family: 'Segoe UI', Arial, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  header {
+    width: 100%;
+    padding: 14px 16px;
+    background: rgba(23, 18, 38, 0.94);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid rgba(255, 77, 166, 0.28);
+    text-align: center;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+  header h1 { font-size: 18px; color: var(--pink); letter-spacing: 0.4px; }
+  header p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  .app {
+    width: 100%;
+    max-width: 500px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 3/4;
+    background: #05040a;
+    border-radius: 20px;
+    overflow: hidden;
+    border: 2px solid rgba(255, 77, 166, 0.38);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.68);
+  }
+  #remoteVideo {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: none;
+  }
+  #viewCanvas {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .stage.in-call #remoteVideo { display: block; }
+  .stage.in-call #viewCanvas {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    width: 112px;
+    height: 150px;
+    border-radius: 14px;
+    border: 2px solid var(--pink);
+    z-index: 15;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.75);
+  }
+  #rawVideo { display: none; }
+
+  .pill-top {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    z-index: 20;
+    pointer-events: none;
+  }
+  .badge {
+    background: rgba(10, 8, 18, 0.82);
+    backdrop-filter: blur(6px);
+    padding: 6px 11px;
+    border-radius: 999px;
+    font-size: 11px;
+    color: var(--gold);
+    border: 1px solid rgba(255, 209, 102, 0.3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .box {
+    background: var(--panel);
+    border-radius: 16px;
+    padding: 14px;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+  .box-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  button {
+    flex: 1;
+    min-width: 85px;
+    padding: 11px 12px;
+    border: none;
+    border-radius: 12px;
+    background: var(--panel-2);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.08s, opacity 0.2s, background 0.2s;
+  }
+  button:active { transform: scale(0.97); }
+  button.pink {
+    background: linear-gradient(135deg, var(--pink), var(--pink-dark));
+    box-shadow: 0 4px 14px rgba(255, 77, 166, 0.35);
+  }
+  button.active {
+    background: var(--pink);
+    color: #fff;
+    box-shadow: 0 0 12px rgba(255, 77, 166, 0.55);
+  }
+  button.wa { background: #1da851; }
+  button.imo { background: var(--imo); }
+  button.red { background: #d93848; }
+
+  .link-bar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  input[type="text"] {
+    flex: 1;
+    min-width: 0;
+    background: #100b1d;
+    border: 1px solid rgba(255, 77, 166, 0.35);
+    border-radius: 10px;
+    padding: 10px 11px;
+    color: #fff;
+    font-size: 12px;
+    outline: none;
+  }
+
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  input[type="range"] {
+    flex: 1;
+    accent-color: var(--pink);
+  }
+
+  /* Incoming call popup overlay */
+  .incoming-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(8, 6, 15, 0.92);
+    backdrop-filter: blur(12px);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    padding: 24px;
+    text-align: center;
+  }
+  .incoming-modal.show { display: flex; }
+  .avatar-ring {
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--pink), #7b2cbf);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 42px;
+    margin-bottom: 16px;
+    box-shadow: 0 0 0 10px rgba(255, 77, 166, 0.15);
+    animation: pulseRing 1.4s infinite;
+  }
+  @keyframes pulseRing {
+    0% { box-shadow: 0 0 0 0 rgba(255, 77, 166, 0.45); }
+    70% { box-shadow: 0 0 0 22px rgba(255, 77, 166, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(255, 77, 166, 0); }
+  }
+  .incoming-modal h2 { font-size: 22px; margin-bottom: 6px; }
+  .incoming-modal p { color: var(--muted); font-size: 14px; margin-bottom: 26px; }
+  .incoming-actions { display: flex; gap: 16px; width: 100%; max-width: 320px; }
+
+  .note {
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.55;
+    padding: 4px 4px 20px;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>💗 FaceChange Call v2</h1>
+  <p>ফেস বিউটি ফিল্টার + লাইভ ভয়েস চেঞ্জ • WhatsApp ও IMO শেয়ার</p>
+</header>
+
+<div class="app">
+
+  <!-- Live Stage -->
+  <div class="stage" id="stage">
+    <div class="pill-top">
+      <div class="badge" id="statusBadge">ক্যামেরা চালু করতে নিচে চাপুন</div>
+      <div class="badge" id="modeBadge">Face: Soft Glam</div>
+    </div>
+    <video id="rawVideo" autoplay playsinline muted></video>
+    <video id="remoteVideo" autoplay playsinline></video>
+    <canvas id="viewCanvas"></canvas>
+  </div>
+
+  <!-- Step 1: Camera & Controls -->
+  <div class="box">
+    <div class="box-title">
+      <span>১. ক্যামেরা ও কল কন্ট্রোল</span>
+    </div>
+    <div class="row">
+      <button class="pink" onclick="startCameraAndMic()">📷 ক্যামেরা ও মাইক চালু</button>
+      <button onclick="flipCamera()">🔄 ঘোরান</button>
+      <button class="red" onclick="hangUp()">📵 কাটুন</button>
+    </div>
+  </div>
+
+  <!-- Step 2: Face Beauty & Makeup Filters -->
+  <div class="box">
+    <div class="box-title">
+      <span>২. ফেস চেঞ্জ ও মেকআপ ফিল্টার</span>
+    </div>
+    <div class="row" id="faceFilterGroup">
+      <button class="active" onclick="selectFilter('glam', 'Soft Glam', this)">✨ Soft Glam</button>
+      <button onclick="selectFilter('rosy', 'Rosy Glow', this)">🌸 Rosy Glow</button>
+      <button onclick="selectFilter('bunny', 'Bunny Ears', this)">🐰 Bunny</button>
+      <button onclick="selectFilter('hearts', 'Love Hearts', this)">💕 Hearts</button>
+      <button onclick="selectFilter('none', 'Normal', this)">😐 Normal</button>
+    </div>
+  </div>
+
+  <!-- Step 3: Live Voice Changer -->
+  <div class="box">
+    <div class="box-title">
+      <span>৩. লাইভ ভয়েস চেঞ্জার</span>
+      <span id="voiceVal" style="color:var(--gold)">+35% (Sweet Girl)</span>
+    </div>
+    <div class="row" id="voiceGroup">
+      <button onclick="setVoice(1.0, '0% (Normal)', this)">Normal</button>
+      <button class="active" onclick="setVoice(1.35, '+35% (Sweet Girl)', this)">👧 Sweet Girl</button>
+      <button onclick="setVoice(1.55, '+55% (Cute Tone)', this)">🎀 Cute Tone</button>
+    </div>
+    <div class="slider-row">
+      <span>Pitch:</span>
+      <input type="range" id="pitchRange" min="0.8" max="1.7" step="0.05" value="1.35" oninput="manualPitch(this.value)">
+    </div>
+  </div>
+
+  <!-- Step 4: Share Link to WhatsApp / IMO -->
+  <div class="box">
+    <div class="box-title">
+      <span>৪. WhatsApp বা IMO-তে কল লিংক শেয়ার করুন</span>
+    </div>
+    <div class="link-bar">
+      <input type="text" id="inviteLinkInput" readonly placeholder="ক্যামেরা চালু করলে কল লিংক তৈরি হবে...">
+      <button style="flex:0 0 82px;" onclick="copyLink()">📋 কপি</button>
+    </div>
+    <div class="row" style="margin-bottom:10px;">
+      <button class="wa" onclick="shareTo('whatsapp')">🟢 WhatsApp-এ পাঠান</button>
+      <button class="imo" onclick="shareTo('imo')">🔵 IMO / Share লিংক</button>
+    </div>
+    <div class="link-bar" style="margin-bottom:0;">
+      <input type="text" id="peerTargetInput" placeholder="বন্ধুর Call ID এখানে দিন...">
+      <button class="pink" style="flex:0 0 92px;" onclick="connectCall()">📞 কল দিন</button>
+    </div>
+  </div>
+
+  <div class="note">
+    💡 <b>টিপস:</b> ফাইলটি সরাসরি ফোন মেমোরি (file://) থেকে খুললে ব্রাউজার ক্যামেরা ব্লক করতে পারে। তাই GitHub Pages, Vercel বা Netlify-এর মতো ফ্রি HTTPS লিংকে আপলোড করে ব্যবহার করুন।
+  </div>
+
+</div>
+
+<!-- Incoming Call Popup -->
+<div class="incoming-modal" id="incomingModal">
+  <div class="avatar-ring">💗</div>
+  <h2>ভিডিও কল আসছে...</h2>
+  <p>আপনার বন্ধু কলে যুক্ত হতে চাইছে</p>
+  <div class="incoming-actions">
+    <button class="wa" onclick="acceptIncomingCall()">📞 রিসিভ করুন</button>
+    <button class="red" onclick="rejectIncomingCall()">📵 কেটে দিন</button>
+  </div>
+</div>
+
+<script type="module">
+import {
+  FaceLandmarker,
+  FilesetResolver
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+const rawVideo = document.getElementById("rawVideo");
+const remoteVideo = document.getElementById("remoteVideo");
+const canvas = document.getElementById("viewCanvas");
+const ctx = canvas.getContext("2d");
+const statusBadge = document.getElementById("statusBadge");
+const modeBadge = document.getElementById("modeBadge");
+const stage = document.getElementById("stage");
+const incomingModal = document.getElementById("incomingModal");
+
+let mediaStream = null;
+let shiftedAudioStream = null;
+let faceLandmarker = null;
+let activeFilter = "glam";
+let facing = "user";
+let lastTime = -1;
+
+let audioContext = null;
+let pitchFactor = 1.35;
+
+let peer = null;
+let activeCall = null;
+let pendingIncomingCall = null;
+let myPeerId = "";
+
+function setStatus(txt) {
+  statusBadge.textContent = txt;
+}
+
+function getShareUrl() {
+  const cleanUrl = window.location.href.split("?")[0];
+  return myPeerId ? `${cleanUrl}?room=${encodeURIComponent(myPeerId)}` : cleanUrl;
+}
+
+function refreshInviteBox() {
+  document.getElementById("inviteLinkInput").value = getShareUrl();
+}
+
+window.selectFilter = function(key, label, btn) {
+  activeFilter = key;
+  modeBadge.textContent = "Face: " + label;
+  document.querySelectorAll("#faceFilterGroup button").forEach(b => b.classList.remove("active"));
+  if (btn) btn.classList.add("active");
+};
+
+window.setVoice = function(factor, label, btn) {
+  pitchFactor = factor;
+  document.getElementById("pitchRange").value = factor;
+  document.getElementById("voiceVal").textContent = label;
+  document.querySelectorAll("#voiceGroup button").forEach(b => b.classList.remove("active"));
+  if (btn) btn.classList.add("active");
+};
+
+window.manualPitch = function(val) {
+  pitchFactor = parseFloat(val);
+  const pct = Math.round((pitchFactor - 1) * 100);
+  document.getElementById("voiceVal").textContent = (pct >= 0 ? "+" : "") + pct + "%";
+  document.querySelectorAll("#voiceGroup button").forEach(b => b.classList.remove("active"));
+};
+
+function buildPitchStream(sourceStream) {
+  audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  const src = audioContext.createMediaStreamSource(sourceStream);
+  const dest = audioContext.createMediaStreamDestination();
+
+  const size = 2048;
+  const proc = audioContext.createScriptProcessor(size, 1, 1);
+  const buf = new Float32Array(size * 4);
+  let wIdx = 0;
+  let rIdx = 0;
+
+  proc.onaudioprocess = function(e) {
+    const inp = e.inputBuffer.getChannelData(0);
+    const out = e.outputBuffer.getChannelData(0);
+    const n = buf.length;
+
+    for (let i = 0; i < inp.length; i++) {
+      buf[wIdx] = inp[i];
+      wIdx = (wIdx + 1) % n;
+    }
+
+    for (let i = 0; i < out.length; i++) {
+      if (Math.abs(pitchFactor - 1.0) < 0.02) {
+        out[i] = inp[i];
+      } else {
+        const i0 = Math.floor(rIdx) % n;
+        const i1 = (i0 + 1) % n;
+        const frac = rIdx - Math.floor(rIdx);
+        out[i] = buf[i0] * (1 - frac) + buf[i1] * frac;
+        rIdx += pitchFactor;
+        if (rIdx >= n) rIdx -= n;
+        const gap = (wIdx - rIdx + n) % n;
+        if (gap < 256 || gap > n - 256) {
+          rIdx = (wIdx - size + n) % n;
+        }
+      }
+    }
+  };
+
+  const treble = audioContext.createBiquadFilter();
+  treble.type = "highshelf";
+  treble.frequency.value = 2400;
+  treble.gain.value = 4.5;
+
+  src.connect(proc);
+  proc.connect(treble);
+  treble.connect(dest);
+
+  return dest.stream;
+}
+
+async function initFaceLandmarker() {
+  if (faceLandmarker) return;
+  setStatus("ফেস ফিল্টার লোড হচ্ছে...");
+  const vision = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+  );
+  faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+      delegate: "GPU"
+    },
+    runningMode: "VIDEO",
+    numFaces: 1
+  });
+}
+
+function getOutgoingStream() {
+  const out = new MediaStream();
+  const vStream = canvas.captureStream(25);
+  vStream.getVideoTracks().forEach(t => out.addTrack(t));
+  if (shiftedAudioStream) {
+    shiftedAudioStream.getAudioTracks().forEach(t => out.addTrack(t));
+  }
+  return out;
+}
+
+function setupPeer() {
+  if (peer) return;
+  const id = "fc-" + Math.floor(100000 + Math.random() * 900000);
+  peer = new Peer(id);
+
+  peer.on("open", openId => {
+    myPeerId = openId;
+    refreshInviteBox();
+    setStatus("রেডি! লিংক শেয়ার করুন বা কল দিন");
+
+    const params = new URLSearchParams(window.location.search);
+    const roomId = params.get("room");
+    if (roomId) {
+      document.getElementById("peerTargetInput").value = roomId;
+      setStatus("বন্ধুর রুম ID যুক্ত হয়েছে! 'কল দিন' চাপুন");
+    }
+  });
+
+  peer.on("call", incoming => {
+    pendingIncomingCall = incoming;
+    incomingModal.classList.add("show");
+  });
+
+  peer.on("error", err => {
+    setStatus("নেটওয়ার্ক সমস্যা: " + err.type);
+  });
+}
+
+window.acceptIncomingCall = async function() {
+  incomingModal.classList.remove("show");
+  if (!pendingIncomingCall) return;
+  if (!mediaStream) {
+    await startCameraAndMic();
+  }
+  pendingIncomingCall.answer(getOutgoingStream());
+  bindCall(pendingIncomingCall);
+  pendingIncomingCall = null;
+};
+
+window.rejectIncomingCall = function() {
+  incomingModal.classList.remove("show");
+  if (pendingIncomingCall) {
+    pendingIncomingCall.close();
+    pendingIncomingCall = null;
+  }
+};
+
+function bindCall(call) {
+  if (activeCall) activeCall.close();
+  activeCall = call;
+
+  call.on("stream", friendStream => {
+    remoteVideo.srcObject = friendStream;
+    stage.classList.add("in-call");
+    setStatus("🔴 লাইভ কল চলছে");
+  });
+
+  call.on("close", () => {
+    hangUp();
+  });
+}
+
+window.startCameraAndMic = async function() {
+  try {
+    if (mediaStream) {
+      mediaStream.getTracks().forEach(t => t.stop());
+    }
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+      video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 854 } }
+    });
+
+    rawVideo.srcObject = mediaStream;
+    await rawVideo.play();
+
+    canvas.width = rawVideo.videoWidth || 640;
+    canvas.height = rawVideo.videoHeight || 854;
+
+    if (!shiftedAudioStream) {
+      shiftedAudioStream = buildPitchStream(mediaStream);
+    }
+
+    await initFaceLandmarker();
+    setupPeer();
+    requestAnimationFrame(drawLoop);
+  } catch (e) {
+    setStatus("ক্যামেরা/মাইক অনুমতি দিন: " + e.message);
+  }
+};
+
+window.flipCamera = async function() {
+  facing = facing === "user" ? "environment" : "user";
+  await startCameraAndMic();
+};
+
+window.copyLink = function() {
+  const link = getShareUrl();
+  navigator.clipboard.writeText(link).then(() => {
+    setStatus("লিংক কপি হয়েছে! 📋");
+  }).catch(() => {
+    prompt("লিংক কপি করুন:", link);
+  });
+};
+
+window.shareTo = function(platform) {
+  const link = getShareUrl();
+  const msg = encodeURIComponent("ভিডিও কলে জয়েন করো: " + link);
+
+  if (platform === "whatsapp") {
+    window.open(`https://wa.me/?text=${msg}`, "_blank");
+    setStatus("WhatsApp শেয়ার ওপেন হয়েছে");
+  } else {
+    if (navigator.share) {
+      navigator.share({
+        title: "FaceChange Call",
+        text: "ভিডিও কলে জয়েন করো:",
+        url: link
+      }).catch(() => {});
+    } else {
+      window.open(`https://imo.im`, "_blank");
+      copyLink();
+      setStatus("লিংক কপি হয়েছে—IMO-তে পেস্ট করে পাঠান");
+    }
+  }
+};
+
+window.connectCall = function() {
+  const target = document.getElementById("peerTargetInput").value.trim();
+  if (!mediaStream) {
+    alert("আগে 'ক্যামেরা ও মাইক চালু' বাটনে চাপ দিন!");
+    return;
+  }
+  if (!target) {
+    alert("বন্ধুর Call ID দিন!");
+    return;
+  }
+  setStatus("কল পাঠানো হচ্ছে...");
+  const call = peer.call(target, getOutgoingStream());
+  bindCall(call);
+};
+
+window.hangUp = function() {
+  if (activeCall) {
+    activeCall.close();
+    activeCall = null;
+  }
+  remoteVideo.srcObject = null;
+  stage.classList.remove("in-call");
+  setStatus("কল শেষ হয়েছে");
+};
+
+function renderMakeup(pts, withLipAndLiner) {
+  // Cheek Blush
+  [50, 280].forEach(idx => {
+    const p = pts[idx];
+    if (!p) return;
+    const x = p.x * canvas.width;
+    const y = p.y * canvas.height;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, canvas.width * 0.068);
+    g.addColorStop(0, "rgba(255, 75, 145, 0.42)");
+    g.addColorStop(1, "rgba(255, 75, 145, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, canvas.width * 0.068, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  if (withLipAndLiner) {
+    // Lip Tint
+    const lips = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146];
+    ctx.save();
+    ctx.beginPath();
+    lips.forEach((idx, i) => {
+      const pt = pts[idx];
+      if (!pt) return;
+      if (i === 0) ctx.moveTo(pt.x * canvas.width, pt.y * canvas.height);
+      else ctx.lineTo(pt.x * canvas.width, pt.y * canvas.height);
+    });
+    ctx.closePath();
+    ctx.fillStyle = "rgba(232, 42, 102, 0.38)";
+    ctx.fill();
+    ctx.restore();
+
+    // Subtle Eyeliner Accent
+    const leftEye = [33, 246, 161, 160, 159, 158, 157, 173, 133];
+    const rightEye = [362, 398, 384, 385, 386, 387, 388, 466, 263];
+    [leftEye, rightEye].forEach(eyePts => {
+      ctx.save();
+      ctx.beginPath();
+      eyePts.forEach((idx, i) => {
+        const pt = pts[idx];
+        if (!pt) return;
+        if (i === 0) ctx.moveTo(pt.x * canvas.width, pt.y * canvas.height);
+        else ctx.lineTo(pt.x * canvas.width, pt.y * canvas.height);
+      });
+      ctx.strokeStyle = "rgba(35, 15, 30, 0.55)";
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+}
+
+function renderBunny(pts) {
+  const nose = pts[1];
+  const l = pts[127];
+  const r = pts[356];
+  if (!nose || !l || !r) return;
+  const cx = nose.x * canvas.width;
+  const top = Math.min(l.y, r.y) * canvas.height;
+  const w = Math.abs(r.x - l.x) * canvas.width;
+
+  ctx.save();
+  ctx.fillStyle = "#ffc2e2";
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 4;
+
+  ctx.beginPath();
+  ctx.ellipse(cx - w * 0.25, top - w * 0.38, w * 0.11, w * 0.32, -0.15, 0, Math.PI * 2);
+  ctx.fill(); ctx.stroke();
+
+  ctx.beginPath();
+  ctx.ellipse(cx + w * 0.25, top - w * 0.38, w * 0.11, w * 0.32, 0.15, 0, Math.PI * 2);
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
+function renderHearts(pts) {
+  const p = pts[10];
+  if (!p) return;
+  const x = p.x * canvas.width;
+  const y = p.y * canvas.height;
+  [[-55, -35, 18], [55, -40, 20], [0, -65, 16]].forEach(([dx, dy, sz]) => {
+    ctx.font = `${sz}px Arial`;
+    ctx.fillText("💗", x + dx, y + dy);
+  });
+}
+
+function drawLoop() {
+  if (!mediaStream || rawVideo.readyState < 2) {
+    requestAnimationFrame(drawLoop);
+    return;
+  }
+
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  ctx.save();
+  if (facing === "user") {
+    ctx.translate(w, 0);
+    ctx.scale(-1, 1);
+  }
+
+  if (activeFilter === "glam" || activeFilter === "rosy") {
+    ctx.filter = "brightness(1.07) contrast(1.03) saturate(1.14)";
+  } else {
+    ctx.filter = "none";
+  }
+
+  ctx.drawImage(rawVideo, 0, 0, w, h);
+  ctx.filter = "none";
+
+  let landmarks = null;
+  if (faceLandmarker && rawVideo.currentTime !== lastTime) {
+    lastTime = rawVideo.currentTime;
+    const res = faceLandmarker.detectForVideo(rawVideo, performance.now());
+    if (res.faceLandmarks && res.faceLandmarks.length > 0) {
+      landmarks = res.faceLandmarks[0];
+    }
+  }
+
+  if (landmarks) {
+    if (activeFilter === "glam") renderMakeup(landmarks, true);
+    if (activeFilter === "rosy") renderMakeup(landmarks, false);
+    if (activeFilter === "bunny") renderBunny(landmarks);
+    if (activeFilter === "hearts") renderHearts(landmarks);
+  }
+
+  if (activeFilter === "glam") {
+    ctx.fillStyle = "rgba(255, 175, 215, 0.08)";
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  ctx.restore();
+  requestAnimationFrame(drawLoop);
+}
+
+refreshInviteBox();
+</script>
+</body>
+</html>
